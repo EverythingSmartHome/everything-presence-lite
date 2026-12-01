@@ -38,6 +38,10 @@ globals:
     type: int
     initial_value: "1"
     restore_value: False
+  - id: target1_reset_eligible
+    type: bool
+    initial_value: "false"
+    restore_value: False
   - id: entities_update_count
     type: unsigned int
     restore_value: False
@@ -113,7 +117,7 @@ interval:
           if (id(aggressive_target_clearing).state) {
             if ((now - id(target1_last_update)) > timeout_ms) {
               if (id(target1_reset) == 0) {
-                if (id(target1_active).state == true) {
+                if (id(target1_reset_eligible)) {
                   ESP_LOGW("custom", "Target 1 frozen for %lus, resetting the radar", timeout_ms / 1000);
                   id(reboot_mmwave_sensor).press();
                   id(target1_reset) = 1;
@@ -1073,22 +1077,10 @@ uart:
           bool p3_detected = *((uint16_t *)(&bytes[26])) != 0;
           bool target_masked = false;
 
-          // Stale Target Reset: target1_last_update / target1_reset were never
-          // written, so the 1 s interval check could not fire. Track the raw
-          // target 1 position: any change (or no target at all) refreshes the
-          // timestamp and re-arms the reset; a target the radar keeps reporting
-          // at exactly the same raw position for longer than the timeout is stale.
-          {
-            static uint16_t t1_raw_x = 0, t1_raw_y = 0;
-            const uint16_t raw_x = *((uint16_t *)(&bytes[4]));
-            const uint16_t raw_y = *((uint16_t *)(&bytes[6]));
-            if (!p1_detected || raw_x != t1_raw_x || raw_y != t1_raw_y) {
-              id(target1_last_update) = millis();
-              id(target1_reset) = 0;
-            }
-            t1_raw_x = raw_x;
-            t1_raw_y = raw_y;
-          }
+          // Stale Target Reset: remember target 1's raw position as reported by the
+          // radar; the reset decision is made after range / exclusion filtering below.
+          const uint16_t t1_raw_x_now = *((uint16_t *)(&bytes[4]));
+          const uint16_t t1_raw_y_now = *((uint16_t *)(&bytes[6]));
 
           if (p1_detected) {
             int16_t p1_x = *((int16_t *)(&bytes[4]));
@@ -1187,6 +1179,25 @@ uart:
                 }
               }
             }
+          }
+
+          // Stale Target Reset eligibility, independent of the optional Target 1
+          // Active entity (forced false below "Above + Targets active") and updated
+          // on every accepted frame after range and exclusion filtering. An absent
+          // or filtered target is not eligible; a target that becomes eligible
+          // again starts a fresh timeout even at unchanged coordinates. A target
+          // reported at exactly the same raw position for longer than the timeout
+          // is reset once, until it moves, disappears or is filtered.
+          {
+            static uint16_t t1_raw_x = 0, t1_raw_y = 0;
+            const bool eligible = p1_detected;
+            if (!eligible || !id(target1_reset_eligible) || t1_raw_x_now != t1_raw_x || t1_raw_y_now != t1_raw_y) {
+              id(target1_last_update) = millis();
+              id(target1_reset) = 0;
+            }
+            id(target1_reset_eligible) = eligible;
+            t1_raw_x = t1_raw_x_now;
+            t1_raw_y = t1_raw_y_now;
           }
 
           bool any_now = p1_detected || p2_detected || p3_detected;
