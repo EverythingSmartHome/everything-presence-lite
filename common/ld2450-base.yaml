@@ -1062,9 +1062,9 @@ uart:
           static unsigned long assumed_present_until = 0;
           static bool prev_detected[3] = {false,false,false};
 
-          auto get_x_position = [](int16_t px, bool im) -> float {
+          auto get_x_position = [](int16_t px) -> float {
             if (px < 0) px += MIN_INT16_VAL;
-            else if (!im) px = -px;
+            else px = -px;
             return px;
           };
           auto get_y_position = [](int16_t py, float angle_y) -> float {
@@ -1111,9 +1111,13 @@ uart:
           const uint16_t t1_raw_y_now = *((uint16_t *)(&bytes[6]));
 
           if (p1_detected) {
-            float p1_x = get_x_position(*((int16_t *)(&bytes[4])), id(inverse_mounting).state);
+            float p1_x = get_x_position(*((int16_t *)(&bytes[4])));
             float p1_y = get_y_position(*((int16_t *)(&bytes[6])), installation_angle_y);
             float p1_distance = sqrt(p1_x * p1_x + p1_y * p1_y);
+
+            if (id(inverse_mounting).state) {
+              p1_x = -p1_x;
+            }
             
             if (p1_distance > max_distance) {
               p1_detected = false;
@@ -1263,9 +1267,13 @@ uart:
           target_masked = false;
 
           if (p2_detected) {
-            float p2_x = get_x_position(*((int16_t *)(&bytes[12])), id(inverse_mounting).state);
+            float p2_x = get_x_position(*((int16_t *)(&bytes[12])));
             float p2_y = get_y_position(*((int16_t *)(&bytes[14])), installation_angle_y);
             float p2_distance = sqrt(p2_x * p2_x + p2_y * p2_y);
+
+            if (id(inverse_mounting).state) {
+              p2_x = -p2_x;
+            }
             
             if (p2_distance > max_distance) {
               p2_detected = false;
@@ -1383,9 +1391,13 @@ uart:
           target_masked = false;
 
           if (p3_detected) {
-            float p3_x = get_x_position(*((int16_t *)(&bytes[20])), id(inverse_mounting).state);
+            float p3_x = get_x_position(*((int16_t *)(&bytes[20])));
             float p3_y = get_y_position(*((int16_t *)(&bytes[22])), installation_angle_y);
             float p3_distance = sqrt(p3_x * p3_x + p3_y * p3_y);
+
+            if (id(inverse_mounting).state) {
+              p3_x = -p3_x;
+            }
             
             if (p3_distance > max_distance) {
               p3_detected = false;
