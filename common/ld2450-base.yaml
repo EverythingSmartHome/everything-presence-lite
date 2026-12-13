@@ -1062,11 +1062,10 @@ uart:
           static unsigned long assumed_present_until = 0;
           static bool prev_detected[3] = {false,false,false};
 
-          auto get_x_position = [](int16_t px, float angle_y, bool im) -> float {
+          auto get_x_position = [](int16_t px, bool im) -> float {
             if (px < 0) px += MIN_INT16_VAL;
             else if (!im) px = -px;
-            if (angle_y == 0) return px;
-            return px * cos(angle_y);
+            return px;
           };
           auto get_y_position = [](int16_t py, float angle_y) -> float {
             if (py < 0) py += MIN_INT16_VAL;
@@ -1112,7 +1111,7 @@ uart:
           const uint16_t t1_raw_y_now = *((uint16_t *)(&bytes[6]));
 
           if (p1_detected) {
-            float p1_x = get_x_position(*((int16_t *)(&bytes[4])), installation_angle_y, id(inverse_mounting).state);
+            float p1_x = get_x_position(*((int16_t *)(&bytes[4])), id(inverse_mounting).state);
             float p1_y = get_y_position(*((int16_t *)(&bytes[6])), installation_angle_y);
             float p1_distance = sqrt(p1_x * p1_x + p1_y * p1_y);
             
@@ -1264,7 +1263,7 @@ uart:
           target_masked = false;
 
           if (p2_detected) {
-            float p2_x = get_x_position(*((int16_t *)(&bytes[12])), installation_angle_y, id(inverse_mounting).state);
+            float p2_x = get_x_position(*((int16_t *)(&bytes[12])), id(inverse_mounting).state);
             float p2_y = get_y_position(*((int16_t *)(&bytes[14])), installation_angle_y);
             float p2_distance = sqrt(p2_x * p2_x + p2_y * p2_y);
             
@@ -1384,7 +1383,7 @@ uart:
           target_masked = false;
 
           if (p3_detected) {
-            float p3_x = get_x_position(*((int16_t *)(&bytes[20])), installation_angle_y, id(inverse_mounting).state);
+            float p3_x = get_x_position(*((int16_t *)(&bytes[20])), id(inverse_mounting).state);
             float p3_y = get_y_position(*((int16_t *)(&bytes[22])), installation_angle_y);
             float p3_distance = sqrt(p3_x * p3_x + p3_y * p3_y);
             
