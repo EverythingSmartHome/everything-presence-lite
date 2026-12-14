@@ -1068,11 +1068,10 @@ uart:
             if (im) px = -px;
             return px;
           };
-          auto get_y_position = [](int16_t py, float angle_y) -> int16_t {
+          auto get_y_position = [](int16_t py) -> int16_t {
             if (py < 0) py += MIN_INT16_VAL;
             else py = -py;
-            if (angle_y == 0) return py;
-            return py * cos(angle_y);
+            return py;
           };
 
 
@@ -1113,20 +1112,22 @@ uart:
 
           if (p1_detected) {
             int16_t p1_x = get_x_position(*((int16_t *)(&bytes[4])), id(inverse_mounting).state);
-            int16_t p1_y = get_y_position(*((int16_t *)(&bytes[6])), installation_angle_y);
+            int16_t p1_y = get_y_position(*((int16_t *)(&bytes[6])));
             float p1_distance = sqrt(p1_x * p1_x + p1_y * p1_y);
 
             if (p1_distance > max_distance) {
               p1_detected = false;
             } else {
               float p1_angle = 0;
-              if (installation_angle_x != 0 || (update_entities && id(extra_entities) >= 4)) {
+              if (update_entities && id(extra_entities) >= 4) {
                 p1_angle = atan2(p1_y, p1_x);
               }
+              p1_y = p1_y * cos(installation_angle_y);
               if (installation_angle_x != 0) {
-                float angle = p1_angle - installation_angle_x;
-                p1_x = p1_distance * cos(angle);
-                p1_y = p1_distance * sin(angle);
+                float rx = p1_x * cos(installation_angle_x) + p1_y * sin(installation_angle_x);
+                float ry = p1_y * cos(installation_angle_x) - p1_x * sin(installation_angle_x);
+                p1_x = rx;
+                p1_y = ry;
               }
               if (point_in_poly(p1_x, p1_y, id(poly_exclusion_1_points))) {
                 occupancy_mask_1_count++;
@@ -1265,20 +1266,22 @@ uart:
 
           if (p2_detected) {
             int16_t p2_x = get_x_position(*((int16_t *)(&bytes[12])), id(inverse_mounting).state);
-            int16_t p2_y = get_y_position(*((int16_t *)(&bytes[14])), installation_angle_y);
+            int16_t p2_y = get_y_position(*((int16_t *)(&bytes[14])));
             float p2_distance = sqrt(p2_x * p2_x + p2_y * p2_y);
 
             if (p2_distance > max_distance) {
               p2_detected = false;
             } else {
               float p2_angle = 0;
-              if (installation_angle_x != 0 || (update_entities && id(extra_entities) >= 4)) {
+              if (update_entities && id(extra_entities) >= 4) {
                 p2_angle = atan2(p2_y, p2_x);
               }
+              p2_y = p2_y * cos(installation_angle_y);
               if (installation_angle_x != 0) {
-                float angle = p2_angle - installation_angle_x;
-                p2_x = p2_distance * cos(angle);
-                p2_y = p2_distance * sin(angle);
+                float rx = p2_x * cos(installation_angle_x) + p2_y * sin(installation_angle_x);
+                float ry = p2_y * cos(installation_angle_x) - p2_x * sin(installation_angle_x);
+                p2_x = rx;
+                p2_y = ry;
               }
               if (point_in_poly(p2_x, p2_y, id(poly_exclusion_1_points))) {
                 occupancy_mask_1_count++;
@@ -1385,20 +1388,22 @@ uart:
 
           if (p3_detected) {
             int16_t p3_x = get_x_position(*((int16_t *)(&bytes[20])), id(inverse_mounting).state);
-            int16_t p3_y = get_y_position(*((int16_t *)(&bytes[22])), installation_angle_y);
+            int16_t p3_y = get_y_position(*((int16_t *)(&bytes[22])));
             float p3_distance = sqrt(p3_x * p3_x + p3_y * p3_y);
 
             if (p3_distance > max_distance) {
               p3_detected = false;
             } else {
               float p3_angle = 0;
-              if (installation_angle_x != 0 || (update_entities && id(extra_entities) >= 4)) {
+              if (update_entities && id(extra_entities) >= 4) {
                 p3_angle = atan2(p3_y, p3_x);
               }
+              p3_y = p3_y * cos(installation_angle_y);
               if (installation_angle_x != 0) {
-                float angle = p3_angle - installation_angle_x;
-                p3_x = p3_distance * cos(angle);
-                p3_y = p3_distance * sin(angle);
+                float rx = p3_x * cos(installation_angle_x) + p3_y * sin(installation_angle_x);
+                float ry = p3_y * cos(installation_angle_x) - p3_x * sin(installation_angle_x);
+                p3_x = rx;
+                p3_y = ry;
               }
               if (point_in_poly(p3_x, p3_y, id(poly_exclusion_1_points))) {
                 occupancy_mask_1_count++;
