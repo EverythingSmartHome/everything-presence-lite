@@ -253,3 +253,15 @@ select:
       - "Disabled"
       - "Enabled"
     initial_option: "Disabled"
+
+interval:
+  # A failed firmware manifest fetch (no internet, GitHub unreachable, or BLE
+  # contention) sets an Error flag on update_http_request, which fast-blinks the
+  # status LED even though the sensor is working. Clear it for every variant,
+  # not just BLE builds; the update entity in Home Assistant still reports state.
+  - interval: 30s
+    then:
+      - lambda: |-
+          if (id(update_http_request).status_has_error()) {
+            id(update_http_request).status_clear_error();
+          }
