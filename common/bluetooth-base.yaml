@@ -54,13 +54,6 @@ wifi:
         continuous: true
 
 interval:
-  # Clear stuck error flags that fail because BLE is running.
-  - interval: 30s
-    then:
-      - lambda: |-
-          if (id(update_http_request).status_has_error()) {
-            id(update_http_request).status_clear_error();
-          }
   - interval: 6h
     then:
       - if:
