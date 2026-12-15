@@ -18,7 +18,12 @@ substitutions:
 
 wifi:
   on_connect:
-    - switch.turn_on: mmwave_sensor
+    # Reassert the restored enable state without overriding an intentional disable.
+    - if:
+        condition:
+          switch.is_on: mmwave_sensor
+        then:
+          - switch.turn_on: mmwave_sensor
 
 update:
   - platform: http_request
