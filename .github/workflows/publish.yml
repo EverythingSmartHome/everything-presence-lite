@@ -288,8 +288,8 @@ jobs:
       - name: Get version from esphome project
         id: version
         run: |
-          VERSION=$(grep -m1 'version:' common/everything-presence-lite-base.yaml | sed 's/.*version: *//' | tr -d '"' | tr -d "'")
-          echo "version=$VERSION" >> $GITHUB_OUTPUT
+          VERSION=$(node scripts/get-project-version.js)
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "Detected version: $VERSION"
 
       - name: Download packaged firmware
