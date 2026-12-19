@@ -9,11 +9,12 @@
  * - Available firmware versions with device_config requirements
  * - Migration definitions
  *
- * Usage: node generate-firmware-index.js --version <version>
+ * Preview with --version <version>, publish with --packaged --output-dir <dir>.
  */
 
 const fs = require('fs');
 const path = require('path');
+const { readPackages, applyReleaseNotes } = require('./release-notes');
 
 // Configuration
 const PRODUCT_ID = 'everything-presence-lite';
@@ -24,12 +25,15 @@ const SCHEMA_VERSION = '1.0';
 function parseArgs() {
   const args = process.argv.slice(2);
   const result = {
+    packaged: false,
     version: null,
     outputDir: '.'
   };
 
   for (let i = 0; i < args.length; i++) {
-    if (args[i] === '--version' && args[i + 1]) {
+    if (args[i] === '--packaged') {
+      result.packaged = true;
+    } else if (args[i] === '--version' && args[i + 1]) {
       result.version = args[i + 1];
       i++;
     } else if (args[i] === '--output-dir' && args[i + 1]) {
@@ -141,9 +145,6 @@ function findFirmwareFiles(dir) {
  */
 function generateFirmwareIndex() {
   const args = parseArgs();
-  const version = args.version || '0.0.0';
-
-  console.log(`Generating firmware index for ${PRODUCT_ID} v${version}`);
 
   // Find the firmware directory (script is in scripts/, YAMLs are in parent)
   const scriptDir = __dirname;
@@ -192,7 +193,10 @@ function generateFirmwareIndex() {
     console.log(`  Parsed: ${file} -> ${variantId}`);
   }
 
-  // Build the firmware index
+  // Use the actual binaries' project version, independent of esphome.min_version.
+  const packages = args.packaged ? readPackages(args.outputDir, variants, firmwareFiles.length) : null;
+  const version = packages?.version ?? args.version ?? '0.0.0';
+  console.log(`Generating firmware index for ${PRODUCT_ID} v${version}`);
   const firmwareIndex = {
     schemaVersion: SCHEMA_VERSION,
     generatedAt: new Date().toISOString(),
@@ -236,7 +240,7 @@ function generateFirmwareIndex() {
     });
   }
 
-  // Write the output
+  applyReleaseNotes(firmwareIndex, packages, require('../release-notes.json'));
   const outputPath = path.join(args.outputDir, 'firmware-index.json');
   fs.writeFileSync(outputPath, JSON.stringify(firmwareIndex, null, 2));
 

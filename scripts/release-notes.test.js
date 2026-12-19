@@ -1,0 +1,70 @@
+const assert = require('node:assert/strict');
+const { execFileSync } = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const test = require('node:test');
+const notes = require('../release-notes.json')['1.5.1'];
+
+function fixture(t, version) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'epl-notes-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  function generate(...args) {
+    execFileSync(process.execPath, [path.join(__dirname, 'generate-firmware-index.js'),
+      '--output-dir', dir, ...args], { stdio: 'pipe' });
+    return JSON.parse(fs.readFileSync(path.join(dir, 'firmware-index.json')));
+  }
+  const preview = generate('--version', version);
+  const variants = preview.firmwares.flatMap(f => f.variants);
+  assert.equal(variants.length, 20);
+  const ota = { path: 'esp32/app.ota.bin', md5: 'original' };
+  const builds = [{ chipFamily: 'ESP32', parts: [{ path: 'factory.bin', offset: 0 }], ota }];
+  const file = v => path.join(dir, v.manifestUrl);
+  for (const variant of variants) {
+    fs.writeFileSync(file(variant), JSON.stringify({ version, builds }));
+  }
+  return { preview, variants, file, builds, packaged: () => generate('--packaged') };
+}
+
+test('the published index uses the packaged project version, independent of min_version', t => {
+  const { packaged, variants, file, builds } = fixture(t, '1.5.0');
+  const index = packaged();
+  assert.equal(index.product.latestVersion, '1.5.0');
+  assert.equal(index.firmwares[0].version, '1.5.0');
+  assert.equal(index.firmwares[0].releaseNotes, '');
+  for (const v of variants) assert.deepEqual(JSON.parse(fs.readFileSync(file(v))).builds, builds);
+});
+
+test('the Configurator and Home Assistant receive the same notes for each radar', t => {
+  const { packaged, variants, preview, file, builds } = fixture(t, '1.5.1');
+  const index = packaged();
+  assert.equal(index.product.latestVersion, '1.5.1');
+  assert.equal(index.firmwares[0].releaseNotes, notes.summary);
+  assert.deepEqual(index.firmwares, preview.firmwares);
+  assert.match(notes.release_url, /\/everything-presence-lite\/blob\/main\/release-notes\/1\.5\.1\.md$/);
+  assert.ok(fs.existsSync(path.join(__dirname, '../release-notes/1.5.1.md')));
+  const counts = {};
+  for (const v of variants) {
+    const sensor = v.requirements.sensor_variant;
+    counts[sensor] = (counts[sensor] ?? 0) + 1;
+    const summary = notes.sensors[sensor] ?? notes.summary;
+    assert.equal(v.releaseNotes, summary);
+    assert.equal(v.releaseUrl, notes.release_url);
+    const expected = structuredClone(builds);
+    Object.assign(expected[0].ota, { summary, release_url: notes.release_url });
+    assert.deepEqual(JSON.parse(fs.readFileSync(file(v))).builds, expected);
+  }
+  assert.deepEqual(counts, { ld2450: 4, ld2410: 4, sen0395: 4, sen0609: 4, mr24hpc1: 4 });
+});
+
+test('incomplete or mixed packages block publication before rewriting any manifest', t => {
+  const { packaged, variants, file, builds } = fixture(t, '1.5.1');
+  const last = file(variants.at(-1));
+  fs.writeFileSync(last, JSON.stringify({ version: '2026.11.0', builds }));
+  assert.throws(packaged, /Mixed firmware versions/);
+  fs.writeFileSync(last, JSON.stringify({ version: '1.5.1', builds: [] }));
+  assert.throws(packaged, /Missing OTA payload/);
+  fs.unlinkSync(last);
+  assert.throws(packaged, /ENOENT/);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file(variants[0]))).builds, builds);
+});

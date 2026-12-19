@@ -12,9 +12,20 @@ on:
       - '.github/workflows/esphome-build.yml'
       - '.github/workflows/deploy-firmware-host.yml'
       - 'scripts/generate-firmware-index.js'
+      - 'scripts/release-notes.js'
       # Site pages and their deployment workflow publish independently.
 
 jobs:
+  test-catalog:
+    name: Test firmware catalog and release notes
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: node --test scripts/release-notes.test.js
+
   publish-everything-presence-lite-ha:
     name: Publish Everything Presence Lite HA
     uses: ./.github/workflows/esphome-build.yml
@@ -251,6 +262,7 @@ jobs:
     name: Generate Firmware Index
     runs-on: ubuntu-latest
     needs:
+      - test-catalog
       - publish-everything-presence-lite-ha
       - publish-everything-presence-lite-ha-no-ble
       - publish-everything-presence-lite-ha-ld2410
@@ -285,13 +297,6 @@ jobs:
         with:
           node-version: '20'
 
-      - name: Get version from esphome project
-        id: version
-        run: |
-          VERSION=$(grep -m1 'version:' common/everything-presence-lite-base.yaml | sed 's/.*version: *//' | tr -d '"' | tr -d "'")
-          echo "version=$VERSION" >> $GITHUB_OUTPUT
-          echo "Detected version: $VERSION"
-
       - name: Download packaged firmware
         uses: actions/download-artifact@v4
         with:
@@ -304,9 +309,11 @@ jobs:
           # index.html and 404.html redirect to the docs on docs.everythingsmart.io
           cp -R static/* output/
 
-      - name: Generate firmware index
+      - name: Generate firmware index from packaged OTA manifests
+        id: version
         run: |
-          node scripts/generate-firmware-index.js --version "${{ steps.version.outputs.version }}" --output-dir output
+          node scripts/generate-firmware-index.js --packaged --output-dir output
+          echo "version=$(jq -er '.product.latestVersion' output/firmware-index.json)" >> "$GITHUB_OUTPUT"
 
       - name: Deploy firmware and website to GitHub Pages
         uses: JamesIves/github-pages-deploy-action@v4
