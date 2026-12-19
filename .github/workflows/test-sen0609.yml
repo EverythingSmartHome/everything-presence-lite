@@ -1,0 +1,23 @@
+name: Test Lite SEN0609 controls
+
+on:
+  pull_request:
+    paths:
+      - 'common/sen0609-base.yaml'
+      - 'everything-presence-lite-ha-sen0609*.yaml'
+      - 'scripts/test_sen0609.py'
+      - '.github/workflows/test-sen0609.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  controls:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install PyYAML
+      - run: python scripts/test_sen0609.py

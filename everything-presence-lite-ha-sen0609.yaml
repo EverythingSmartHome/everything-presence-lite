@@ -15,15 +15,6 @@ substitutions:
     firmware_channel: "stable"
     model: "everything-presence-lite"
 
-wifi:
-  on_connect:
-    # Reassert the restored enable state without overriding an intentional disable.
-    - if:
-        condition:
-          switch.is_on: mmwave_sensor
-        then:
-          - switch.turn_on: mmwave_sensor
-
 update:
   - platform: http_request
     id: update_http_request
@@ -38,5 +29,5 @@ dashboard_import:
 
 packages:
   device_base: !include common/everything-presence-lite-base.yaml
-  ld2450_base: !include common/sen0609-base.yaml
+  sen0609_base: !include common/sen0609-base.yaml
   bluetooth_base: !include common/bluetooth-base.yaml
