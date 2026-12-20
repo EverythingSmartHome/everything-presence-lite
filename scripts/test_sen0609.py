@@ -63,9 +63,14 @@ class NativeTests(unittest.TestCase):
         self.assertEqual(script['then'][-1]['lambda'], 'id(radar).query_params();')
         for name in ['mmwave_on_latency', 'mmwave_off_latency']:
             self.assertEqual(NUMBERS[name]['set_action'][-1], {'script.execute': script['id']})
-        self.assertEqual(NUMBERS['mmwave_off_latency']['min_value'], 2)
         for name in ['mmwave_distance_max', 'mmwave_trigger_distance']:
             self.assertEqual(NUMBERS[name]['max_value'], 20)
+
+    def test_off_latency_slider(self):
+        slider = NUMBERS['mmwave_off_latency']
+        self.assertEqual((slider['min_value'], slider['max_value'], slider['step']), (10, 600, 5))
+        self.assertNotIn('initial_value', slider)
+        self.assertEqual(slider['set_action'][0]['number.set'], {'id': 'radar_off', 'value': 'return x;'})
 
     def test_range_edits(self):
         native = next(n for n in CONFIG['number'] if n['platform'] == 'dfrobot_sen0609')
@@ -73,6 +78,7 @@ class NativeTests(unittest.TestCase):
             'set_distance()': next(b for b in CONFIG['button'] if b['id'] == 'set_distance')['on_press'][0]['lambda'],
             'edit_trigger(float x)': NUMBERS['mmwave_trigger_distance']['set_action'][0]['lambda'],
             'receive_trigger(float x)': native['trigger_range']['on_value'][0]['lambda'],
+            'receive_off_latency(float x)': native['off_latency']['on_value'][0]['lambda'],
         }
         source = HARNESS + ''.join('void ' + name + ' {\n' + body + '\n}\n' for name, body in functions.items()) + CASES
         with tempfile.TemporaryDirectory() as folder:
@@ -100,6 +106,7 @@ struct Number {
 };
 Number mmwave_distance_min{0.6f}, mmwave_distance_max{6}, mmwave_trigger_distance{6};
 Number radar_min{0.6f}, radar_max{6}, mmwave_effective_trigger_distance{6};
+Number mmwave_off_latency{NAN};
 float draft_min = -1, draft_max = -1, draft_trigger = -1;
 bool submitting = false;
 struct { int calls = 0; void execute() { ++calls; } } verify_settings;
@@ -127,6 +134,8 @@ struct Trigger {
 
 CASES = r"""
 int main() {
+  receive_off_latency(5);
+  assert(mmwave_off_latency.state == 5 && verify_settings.calls == 0);
   edit_trigger(4);
   assert(radar.trigger == 4 && mmwave_effective_trigger_distance.state == 6);
   receive_trigger(4);
@@ -141,6 +150,9 @@ int main() {
   set_distance();
   assert(radar.trigger == 12 && radar_max.state == 12 && draft_trigger < 0);
   assert(verify_settings.calls == 2);
+  assert(mmwave_off_latency.state == 5);
+  receive_off_latency(15);
+  assert(mmwave_off_latency.state == 15);
 
   mmwave_distance_max.state = 3;
   set_distance();

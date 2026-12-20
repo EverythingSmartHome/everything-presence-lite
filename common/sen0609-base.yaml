@@ -135,6 +135,7 @@ number:
       id: radar_off
       internal: true
       on_value:
+        # Keep legacy readings below the slider minimum until the user edits it.
         - lambda: id(mmwave_off_latency).publish_state(x);
 
   - platform: template
@@ -176,7 +177,7 @@ number:
     icon: mdi:clock-end
     entity_category: config
     id: mmwave_off_latency
-    min_value: 2
+    min_value: 10
     max_value: 600
     step: 5
     unit_of_measurement: seconds
