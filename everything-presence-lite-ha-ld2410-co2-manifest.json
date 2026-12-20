@@ -1,6 +1,6 @@
 {
   "name": "Everything Presence Lite HA LD2410 CO₂",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "home_assistant_domain": "esphome",
   "new_install_skip_erase": false,
   "builds": [
@@ -8,7 +8,9 @@
       "chipFamily": "ESP32",
       "ota": {
         "path": "everything-presence-lite-ha-ld2410-co2/everything-presence-lite-esp32.ota.bin",
-        "md5": "e14bae39cf0de32d9e0bc17da5130105"
+        "md5": "f7e8da0bc02cf95294e3ec756af50393",
+        "summary": "Zone Configurator now checks updates against the Lite firmware version. If you build your own firmware, you can disable automatic update checks. See the full notes for LD2450 tracking and SEN0609 distance changes.",
+        "release_url": "https://github.com/EverythingSmartHome/everything-presence-lite/blob/main/release-notes/1.5.1.md"
       },
       "parts": [
         {

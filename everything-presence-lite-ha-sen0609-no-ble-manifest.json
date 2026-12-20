@@ -1,6 +1,6 @@
 {
   "name": "Everything Presence Lite HA SEN0609 No BLE",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "home_assistant_domain": "esphome",
   "new_install_skip_erase": false,
   "builds": [
@@ -8,7 +8,9 @@
       "chipFamily": "ESP32",
       "ota": {
         "path": "everything-presence-lite-ha-sen0609-no-ble/everything-presence-lite-esp32.ota.bin",
-        "md5": "3675a1900ed6c14adfe1850012f98456"
+        "md5": "64031911917d51895b2f2bd1bb645e99",
+        "summary": "Distance changes now apply in the right order. The Lite sets the detection range before the trigger distance and queues rapid changes so commands don't overlap. Check your trigger distance after adjusting the maximum.",
+        "release_url": "https://github.com/EverythingSmartHome/everything-presence-lite/blob/main/release-notes/1.5.1.md"
       },
       "parts": [
         {

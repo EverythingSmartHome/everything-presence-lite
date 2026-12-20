@@ -1,6 +1,6 @@
 {
   "name": "Everything Presence Lite HA mr24hpc1 No BLE",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "home_assistant_domain": "esphome",
   "new_install_skip_erase": false,
   "builds": [
@@ -8,7 +8,9 @@
       "chipFamily": "ESP32",
       "ota": {
         "path": "everything-presence-lite-ha-mr24hpc1-no-ble/everything-presence-lite-esp32.ota.bin",
-        "md5": "318083b6c7dc0d0ebb258ab700edbb1d"
+        "md5": "3755e9511ecf3bba8af25e874d6d5822",
+        "summary": "Zone Configurator now checks updates against the Lite firmware version. If you build your own firmware, you can disable automatic update checks. See the full notes for LD2450 tracking and SEN0609 distance changes.",
+        "release_url": "https://github.com/EverythingSmartHome/everything-presence-lite/blob/main/release-notes/1.5.1.md"
       },
       "parts": [
         {

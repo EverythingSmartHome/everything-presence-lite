@@ -1,6 +1,6 @@
 {
   "name": "Everything Presence Lite HA CO₂",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "home_assistant_domain": "esphome",
   "new_install_skip_erase": false,
   "builds": [
@@ -8,7 +8,9 @@
       "chipFamily": "ESP32",
       "ota": {
         "path": "everything-presence-lite-ha-co2/everything-presence-lite-esp32.ota.bin",
-        "md5": "e013804c3c0fcae9b52316e111ddfabb"
+        "md5": "8d3588d69e64aa9abcf0d1eec6553110",
+        "summary": "Adjust tracking for a tilted sensor, see why a room stayed occupied and use Stale Target Reset to recover from frozen coordinates. Entry and exit detection now handles targets near zone boundaries more reliably.",
+        "release_url": "https://github.com/EverythingSmartHome/everything-presence-lite/blob/main/release-notes/1.5.1.md"
       },
       "parts": [
         {
