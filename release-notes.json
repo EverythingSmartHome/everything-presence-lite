@@ -6,5 +6,12 @@
       "ld2450": "Adjust tracking for a tilted sensor, see why a room stayed occupied and use Stale Target Reset to recover from frozen coordinates. Entry and exit detection now handles targets near zone boundaries more reliably.",
       "sen0609": "Distance changes now apply in the right order. The Lite sets the detection range before the trigger distance and queues rapid changes so commands don't overlap. Check your trigger distance after adjusting the maximum."
     }
+  },
+  "1.6.0": {
+    "summary": "Breaking changes for SEN0609: presence-only operation removes 11 legacy entities; a previously disabled radar starts after upgrading. The off-latency slider is now 10–600 seconds in 5-second steps; shorter radar readings remain unchanged until edited. Review automations and the migration notes before upgrading. Other radar variants have no behavioral changes.",
+    "release_url": "https://github.com/EverythingSmartHome/everything-presence-lite/blob/main/release-notes/1.6.0.md",
+    "sensors": {
+      "sen0609": "Breaking changes: SEN0609 now uses the native ESPHome driver in presence-only mode. Eleven legacy entities are removed, and a previously disabled radar starts after upgrading. The off-latency slider is 10–600 seconds in 5-second steps; shorter radar readings remain unchanged until edited. Settings are read from hardware at startup; old unapplied staged edits do not migrate. Review automations and the full migration notes."
+    }
   }
 }
