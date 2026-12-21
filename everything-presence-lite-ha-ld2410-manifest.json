@@ -1,6 +1,6 @@
 {
   "name": "Everything Presence Lite HA LD2410",
-  "version": "1.5.1",
+  "version": "1.6.0",
   "home_assistant_domain": "esphome",
   "new_install_skip_erase": false,
   "builds": [
@@ -8,9 +8,9 @@
       "chipFamily": "ESP32",
       "ota": {
         "path": "everything-presence-lite-ha-ld2410/everything-presence-lite-esp32.ota.bin",
-        "md5": "08dd34db62df86d6e153d212e26da909",
-        "summary": "Zone Configurator now checks updates against the Lite firmware version. If you build your own firmware, you can disable automatic update checks. See the full notes for LD2450 tracking and SEN0609 distance changes.",
-        "release_url": "https://github.com/EverythingSmartHome/everything-presence-lite/blob/main/release-notes/1.5.1.md"
+        "md5": "32fa3e6c0753082b81c8dba5881dd827",
+        "summary": "Standard LD2450 users are unaffected: no settings or automation changes are required. Breaking changes apply only to optional SEN0609 firmware: presence-only operation removes 11 legacy entities, and a previously disabled radar starts after upgrading. For SEN0609, the off-latency slider is now 10–600 seconds in 5-second steps; shorter radar readings remain unchanged until edited. SEN0609 users should review automations and the migration notes before upgrading. All other radar variants are unaffected apart from the shared version changing to 1.6.0.",
+        "release_url": "https://github.com/EverythingSmartHome/everything-presence-lite/blob/main/release-notes/1.6.0.md"
       },
       "parts": [
         {

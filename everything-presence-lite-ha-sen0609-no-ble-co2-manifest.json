@@ -1,6 +1,6 @@
 {
   "name": "Everything Presence Lite HA SEN0609 No BLE CO₂",
-  "version": "1.5.1",
+  "version": "1.6.0",
   "home_assistant_domain": "esphome",
   "new_install_skip_erase": false,
   "builds": [
@@ -8,9 +8,9 @@
       "chipFamily": "ESP32",
       "ota": {
         "path": "everything-presence-lite-ha-sen0609-no-ble-co2/everything-presence-lite-esp32.ota.bin",
-        "md5": "771371d0f321cf99dc148fa85072bcdf",
-        "summary": "Distance changes now apply in the right order. The Lite sets the detection range before the trigger distance and queues rapid changes so commands don't overlap. Check your trigger distance after adjusting the maximum.",
-        "release_url": "https://github.com/EverythingSmartHome/everything-presence-lite/blob/main/release-notes/1.5.1.md"
+        "md5": "6b01b5eb4dfbaae264464cdd016fc3ba",
+        "summary": "Breaking changes: SEN0609 now uses the native ESPHome driver in presence-only mode. Eleven legacy entities are removed, and a previously disabled radar starts after upgrading. The off-latency slider is 10–600 seconds in 5-second steps; shorter radar readings remain unchanged until edited. Settings are read from hardware at startup; old unapplied staged edits do not migrate. Review automations and the full migration notes.",
+        "release_url": "https://github.com/EverythingSmartHome/everything-presence-lite/blob/main/release-notes/1.6.0.md"
       },
       "parts": [
         {
