@@ -1,139 +1,15 @@
-globals:
-  - id: sen0609_distance_mode
-    type: bool
-    initial_value: 'false'
-  - id: sen0609_mode_initialized
-    type: bool
-    initial_value: 'false'
+# Only the native SEN0609 component reads and writes this UART.
+uart:
+  id: uart_bus
+  tx_pin: GPIO18
+  rx_pin: GPIO17
+  baud_rate: 9600
 
-script:
-  # Every UART writer, including power/reset and query waits, owns this queue.
-  # Keep Lite's existing command framing (no added CR/LF).
-  - id: sen0609_send_config
-    mode: queued
-    max_runs: 100
-    parameters:
-      cmd: string
-      followup: string
-      kind: string
-      required_mode: int
-    then:
-      # A restoring power switch can enter the queue during component setup.
-      # Wait for the select's restored state before checking any mode guard.
-      # Initialize here rather than relying on package on_boot merging.
-      - wait_until:
-          lambda: 'return id(mmwave_mode).has_state();'
-      - lambda: |-
-          if (!id(sen0609_mode_initialized)) {
-            id(sen0609_distance_mode) = id(mmwave_mode).current_option() == "Distance and Speed";
-            id(sen0609_mode_initialized) = true;
-          }
-      - if:
-          condition:
-            lambda: 'return required_mode < 0 || required_mode == int(id(sen0609_distance_mode));'
-          then:
-            - if:
-                condition:
-                  lambda: 'return kind == "power";'
-                then:
-                  - uart.write: !lambda |-
-                      // A newer toggle may supersede a queued power request.
-                      const std::string power = id(mmwave_sensor).state ? "sensorStart" : "sensorStop";
-                      return std::vector<unsigned char>(power.begin(), power.end());
-                  - delay: 1s
-                else:
-                  - uart.write: "sensorStop"
-                  - delay: 1s
-                  - lambda: |-
-                      // A factory query ahead of this request may have republished
-                      // defaults. Reconcile the UI with this transaction's snapshot.
-                      if (kind == "range") {
-                        const size_t split = cmd.find(' ', 9);
-                        id(mmwave_distance_min).publish_state(atof(cmd.substr(9, split - 9).c_str()));
-                        id(mmwave_distance_max).publish_state(atof(cmd.substr(split + 1).c_str()));
-                        id(mmwave_trigger_distance).publish_state(atof(followup.substr(13).c_str()));
-                      } else if (cmd.find("setTrigRange ") == 0) {
-                        id(mmwave_trigger_distance).publish_state(atof(cmd.substr(13).c_str()));
-                      }
-                  - uart.write: !lambda 'return std::vector<unsigned char>(cmd.begin(), cmd.end());'
-                  - delay: 1s
-                  - if:
-                      condition:
-                        lambda: 'return kind == "factory";'
-                      then:
-                        - delay: 2s
-                        - uart.write: "setRunApp 0"
-                        - delay: 2s
-                        - lambda: |-
-                            id(sen0609_distance_mode) = false;
-                            id(mmwave_mode).publish_state("Presence Detection");
-                            id(micro_motion_detection).publish_state(false);
-                            id(mmwave_threshold_factor).publish_state(5.0);
-                            id(uart_target_output).publish_state(false);
-                  - if:
-                      condition:
-                        lambda: 'return !followup.empty() && (kind != "range" || !id(sen0609_distance_mode));'
-                      then:
-                        - uart.write: !lambda 'return std::vector<unsigned char>(followup.begin(), followup.end());'
-                        - delay: 1s
-                  - if:
-                      condition:
-                        lambda: 'return kind != "restart";'
-                      then:
-                        - uart.write: "saveConfig"
-                  - delay: 3s
-                  - if:
-                      condition:
-                        lambda: 'return kind == "mode";'
-                      then:
-                        - lambda: |-
-                            id(sen0609_distance_mode) = cmd == "setRunApp 1";
-                            id(mmwave_mode).publish_state(id(sen0609_distance_mode) ? "Distance and Speed" : "Presence Detection");
-                            id(uart_target_output).publish_state(id(sen0609_distance_mode));
-                  # Never change the user's enable switch during a transaction.
-                  - uart.write: !lambda |-
-                      const std::string power = id(mmwave_sensor).state ? "sensorStart" : "sensorStop";
-                      return std::vector<unsigned char>(power.begin(), power.end());
-                  - delay: 3s
-                  - if:
-                      condition:
-                        lambda: 'return kind == "factory";'
-                      then:
-                        - uart.write: "getRange"
-                        - delay: 3s
-                        - uart.write: "getSensitivity"
-                        - delay: 3s
-                        - uart.write: "getLatency"
-                        - delay: 3s
-                        - uart.write: "getTrigRange"
-                        - delay: 3s
-
-  - id: sen0609_apply_range
-    parameters:
-      trigger_m: float
-      apply_bounds: bool
-    then:
-      - lambda: |-
-          // Pro's SEN0609 reference uses 0.6–20 m bounds and 2.4–20 m trigger.
-          // Explicit fallbacks also handle nonfinite states restored by older firmware.
-          float a = id(mmwave_distance_min).state;
-          float b = id(mmwave_distance_max).state;
-          if (!std::isfinite(a)) a = 0.6f;
-          if (!std::isfinite(b)) b = 12.0f;
-          const float hi = std::clamp(std::round(std::max(a, b) * 10.0f) / 10.0f, 2.4f, 20.0f);
-          const float lo = std::clamp(std::round(std::min(a, b) * 10.0f) / 10.0f, 0.6f, hi - 0.1f);
-          if (!std::isfinite(trigger_m)) trigger_m = 6.0f;
-          const float trigger = std::clamp(std::round(trigger_m * 10.0f) / 10.0f, std::max(lo, 2.4f), hi);
-          // publish_state does not call set_action, so corrections cannot recurse.
-          id(mmwave_trigger_distance).publish_state(trigger);
-          if (apply_bounds) {
-            id(mmwave_distance_min).publish_state(lo);
-            id(mmwave_distance_max).publish_state(hi);
-            id(sen0609_send_config).execute(str_sprintf("setRange %.1f %.1f", lo, hi),
-                str_sprintf("setTrigRange %.1f", trigger), "range", -1);
-          } else if (id(mmwave_mode).current_option() == "Presence Detection") {
-            id(sen0609_send_config).execute(str_sprintf("setTrigRange %.1f", trigger), "", "config", 0);
-          }
+dfrobot_sen0609:
+  id: radar
+  uart_id: uart_bus
+  model: SEN0609
+  mode: presence
 
 binary_sensor:
   - platform: gpio
@@ -144,370 +20,124 @@ binary_sensor:
       number: GPIO16
       mode: INPUT_PULLDOWN
 
-uart:
-  id: uart_bus
-  tx_pin: GPIO18
-  rx_pin: GPIO17
-  baud_rate: 9600
-  debug:
-    direction: BOTH
-    dummy_receiver: true
-    after:
-      delimiter: "\n"
-    sequence:
-      - lambda: |-
-          UARTDebug::log_string(direction, bytes);
-
-          // Only process incoming data
-          if (direction == UART_DIRECTION_RX) {
-            std::string data = "";
-            for (int i = 0; i < bytes.size(); i++) {
-              data += char(bytes[i]);
-            }
-
-            // Parse presence detection data: $DFHPD,1,,,*
-            if (data.find("$DFHPD") == 0) {
-              size_t comma1 = data.find(',', 6);
-              if (comma1 != std::string::npos) {
-                std::string presence_str = data.substr(comma1 + 1, 1);
-                if (presence_str == "1") {
-                  id(mmwave).publish_state(true);
-                } else if (presence_str == "0") {
-                  id(mmwave).publish_state(false);
-                }
-              }
-            }
-
-            // This section is used for factory reset to sync the UI
-            static std::string last_query_command = "";
-
-            if (data.find("getRange") == 0) {
-              last_query_command = "getRange";
-            } else if (data.find("getSensitivity") == 0) {
-              last_query_command = "getSensitivity";
-            } else if (data.find("getLatency") == 0) {
-              last_query_command = "getLatency";
-            } else if (data.find("getTrigRange") == 0) {
-              last_query_command = "getTrigRange";
-            }
-
-            if (data.find("Response ") == 0) {
-              std::string response_data = data.substr(9);
-
-              if (last_query_command == "getRange") {
-                size_t space_pos = response_data.find(' ');
-                if (space_pos != std::string::npos) {
-                  float min_range = atof(response_data.substr(0, space_pos).c_str());
-                  float max_range = atof(response_data.substr(space_pos + 1).c_str());
-                  id(mmwave_distance_min).publish_state(min_range);
-                  id(mmwave_distance_max).publish_state(max_range);
-                }
-              }
-              else if (last_query_command == "getSensitivity") {
-                size_t space_pos = response_data.find(' ');
-                if (space_pos != std::string::npos) {
-                  float sustain = atof(response_data.substr(0, space_pos).c_str());
-                  float trigger = atof(response_data.substr(space_pos + 1).c_str());
-                  id(mmwave_sensitivity).publish_state(sustain);
-                  id(mmwave_trigger_sensitivity).publish_state(trigger);
-                }
-              }
-              else if (last_query_command == "getLatency") {
-                size_t space_pos = response_data.find(' ');
-                if (space_pos != std::string::npos) {
-                  float on_lat = atof(response_data.substr(0, space_pos).c_str());
-                  float off_lat = atof(response_data.substr(space_pos + 1).c_str());
-                  id(mmwave_on_latency).publish_state(on_lat);
-                  id(mmwave_off_latency).publish_state(off_lat);
-                }
-              }
-              else if (last_query_command == "getTrigRange") {
-                float trig_range = atof(response_data.c_str());
-                id(mmwave_trigger_distance).publish_state(trig_range);
-              }
-
-              last_query_command = "";
-            }
-
-            // Parse distance and speed data: $DFDMD,target_count,target_number,distance,speed,energy,,*
-            if (data.find("$DFDMD") == 0) {
-              // Throttling for distance/speed updates
-              static uint32_t last_distance_update = 0;
-              uint32_t now = millis();
-
-              // Get throttle interval from user setting
-              uint32_t throttle_interval = 400; // Default 0.4s
-              if (id(mmwave_update_rate).current_option() == "0.3s") {
-                throttle_interval = 300;
-              } else if (id(mmwave_update_rate).current_option() == "0.4s") {
-                throttle_interval = 400;
-              } else if (id(mmwave_update_rate).current_option() == "0.5s") {
-                throttle_interval = 500;
-              }
-
-              std::vector<std::string> parts;
-              std::string current = "";
-
-              for (char c : data) {
-                if (c == ',') {
-                  parts.push_back(current);
-                  current = "";
-                } else {
-                  current += c;
-                }
-              }
-              parts.push_back(current); // Add last part
-
-              if (parts.size() >= 6) {
-                // Target count - always update for binary sensor
-                int target_count = 0;
-                if (parts[1].length() > 0 && parts[1] != " ") {
-                  target_count = atoi(parts[1].c_str());
-                }
-
-                // Update mmWave binary sensor based on target count when in distance mode
-                if (id(mmwave_mode).current_option() == "Distance and Speed") {
-                  id(mmwave).publish_state(target_count > 0);
-                }
-
-                // Throttle distance/speed sensor updates
-                if (now - last_distance_update >= throttle_interval) {
-                  last_distance_update = now;
-
-                  // Target count
-                  id(mmwave_target_count).publish_state(target_count);
-
-                  // Distance (parts[3])
-                  if (parts[3].length() > 0 && parts[3] != " ") {
-                    float distance = atof(parts[3].c_str());
-                    id(mmwave_target_distance).publish_state(distance);
-                  } else {
-                    id(mmwave_target_distance).publish_state(NAN);
-                  }
-
-                  // Speed (parts[4])
-                  if (parts[4].length() > 0 && parts[4] != " ") {
-                    float speed = atof(parts[4].c_str());
-                    id(mmwave_target_speed).publish_state(speed);
-                  } else {
-                    id(mmwave_target_speed).publish_state(NAN);
-                  }
-
-                  // Energy (parts[5])
-                  if (parts[5].length() > 0 && parts[5] != " " && parts[5].find('*') == std::string::npos) {
-                    int energy = atoi(parts[5].c_str());
-                    id(mmwave_target_energy).publish_state(energy);
-                  } else {
-                    id(mmwave_target_energy).publish_state(NAN);
-                  }
-                }
-              }
-            }
-          }
-
-# New: Distance and speed sensors for tracking mode
 sensor:
   - platform: template
-    name: "mmWave Target Distance"
-    id: mmwave_target_distance
-    unit_of_measurement: "m"
-    accuracy_decimals: 2
-    device_class: distance
-    state_class: measurement
-    disabled_by_default: true
+    name: "mmWave Effective Trigger Distance"
+    id: mmwave_effective_trigger_distance
+    unit_of_measurement: m
+    accuracy_decimals: 1
     entity_category: diagnostic
+    update_interval: never
 
-  - platform: template
-    name: "mmWave Target Speed"
-    id: mmwave_target_speed
-    unit_of_measurement: "m/s"
-    accuracy_decimals: 2
-    state_class: measurement
-    disabled_by_default: true
-    entity_category: diagnostic
-
-  - platform: template
-    name: "mmWave Target Energy"
-    id: mmwave_target_energy
-    accuracy_decimals: 0
-    state_class: measurement
-    disabled_by_default: true
-    entity_category: diagnostic
-
-  - platform: template
-    name: "mmWave Target Count"
-    id: mmwave_target_count
-    accuracy_decimals: 0
-    state_class: measurement
-    disabled_by_default: true
-    entity_category: diagnostic
-
-# Mode selection dropdown
-select:
-  - platform: template
-    name: "mmWave Mode"
-    id: mmwave_mode
-    entity_category: config
-    icon: mdi:radar
-    optimistic: true
-    disabled_by_default: true
-    options:
-      - "Presence Detection"
-      - "Distance and Speed"
-    initial_option: "Presence Detection"
+# Only persist pending edits, never assume the last ESP value is still on the
+# module. A negative draft means the slider follows radar readback.
+globals:
+  - id: draft_min
+    type: float
     restore_value: true
-    set_action:
-      - script.execute:
-          id: sen0609_send_config
-          cmd: !lambda 'return x == "Distance and Speed" ? std::string("setRunApp 1") : std::string("setRunApp 0");'
-          followup: !lambda 'return x == "Distance and Speed" ? std::string("setUartOutput 2 1 1 1") : std::string("setUartOutput 2 0");'
-          kind: "mode"
-          required_mode: -1
-
-
-  - platform: template
-    name: "Distance/Speed Update Rate"
-    id: mmwave_update_rate
-    entity_category: config
-    icon: mdi:timer
-    optimistic: true
-    disabled_by_default: true
-    options:
-      - "0.3s"
-      - "0.4s"
-      - "0.5s"
-    initial_option: "0.5s"
+    initial_value: '-1'
+  - id: draft_max
+    type: float
     restore_value: true
+    initial_value: '-1'
+  - id: draft_trigger
+    type: float
+    restore_value: true
+    initial_value: '-1'
+  - id: draft_hold
+    type: float
+    restore_value: true
+    initial_value: '-1'
+  - id: draft_sensitivity
+    type: float
+    restore_value: true
+    initial_value: '-1'
+  # The driver publishes synchronously on control and again on readback.
+  - id: submitting
+    type: bool
+    initial_value: 'false'
+
+script:
+  # query_params() shortens the hub's hold time to 100 ms. Schedule it
+  # near the end of the 1 s coalescing period so reads share the same stop.
+  - id: verify_settings
+    mode: restart
+    then:
+      - delay: 850ms
+      - lambda: id(radar).query_params();
 
 light:
   - platform: binary
     name: mmWave LED
+    id: mmwave_led
     restore_mode: RESTORE_DEFAULT_OFF
     output: mmwave_led_output
     entity_category: config
-    disabled_by_default: False
 
 output:
   - platform: template
     id: mmwave_led_output
     type: binary
     write_action:
-      # Ignore the initial light restore; the radar retains its LED setting.
-      - if:
-          condition:
-            lambda: |-
-              static bool restored = false;
-              if (restored) return true;
-              restored = true;
-              return false;
-          then:
-            - script.execute:
-                id: sen0609_send_config
-                cmd: !lambda 'return state ? std::string("setLedMode 1 0") : std::string("setLedMode 1 1");'
-                followup: ""
-                kind: "config"
-                required_mode: -1
-
+      - lambda: id(radar_led).control(state);
 
 switch:
-  - platform: template
-    name: mmWave sensor
-    id: mmwave_sensor
-    disabled_by_default: True
-    entity_category: config
-    optimistic: true
-    restore_mode: RESTORE_DEFAULT_ON
-    turn_on_action:
-      # Template switch actions run before their optimistic state update.
-      - lambda: 'id(mmwave_sensor).publish_state(true);'
-      - script.execute:
-          id: sen0609_send_config
-          cmd: "sensorStart"
-          followup: ""
-          kind: "power"
-          required_mode: -1
-    turn_off_action:
-      - lambda: 'id(mmwave_sensor).publish_state(false);'
-      - script.execute:
-          id: sen0609_send_config
-          cmd: "sensorStop"
-          followup: ""
-          kind: "power"
-          required_mode: -1
-
-
-  - platform: template
-    name: UART presence output
-    id: uart_presence_output
-    entity_category: config
-    disabled_by_default: true
-    optimistic: true
-    restore_mode: DISABLED
-    turn_on_action:
-      - script.execute:
-          id: sen0609_send_config
-          cmd: "setUartOutput 1 1"
-          followup: ""
-          kind: "config"
-          required_mode: -1
-    turn_off_action:
-      - script.execute:
-          id: sen0609_send_config
-          cmd: "setUartOutput 1 0"
-          followup: ""
-          kind: "config"
-          required_mode: -1
-
-
-  - platform: template
-    name: UART target output
-    id: uart_target_output
-    entity_category: config
-    disabled_by_default: true
-    optimistic: true
-    assumed_state: false
-    restore_mode: DISABLED
-    turn_on_action:
-      - script.execute:
-          id: sen0609_send_config
-          cmd: "setUartOutput 2 1 1 1"
-          followup: ""
-          kind: "config"
-          required_mode: -1
-    turn_off_action:
-      - script.execute:
-          id: sen0609_send_config
-          cmd: "setUartOutput 2 0"
-          followup: ""
-          kind: "config"
-          required_mode: -1
-
-
-  - platform: template
-    name: "Micro-motion Detection"
-    id: micro_motion_detection
-    entity_category: config
-    icon: mdi:motion-sensor
-    optimistic: true
-    disabled_by_default: true
-    restore_mode: DISABLED
-    turn_on_action:
-      - script.execute:
-          id: sen0609_send_config
-          cmd: "setMicroMotion 1"
-          followup: ""
-          kind: "config"
-          required_mode: 1
-    turn_off_action:
-      - script.execute:
-          id: sen0609_send_config
-          cmd: "setMicroMotion 0"
-          followup: ""
-          kind: "config"
-          required_mode: 1
-
+  - platform: dfrobot_sen0609
+    run_led:
+      id: radar_led
+      internal: true
+      restore_mode: RESTORE_DEFAULT_OFF
 
 number:
+  - platform: dfrobot_sen0609
+    min_range:
+      id: radar_min
+      internal: true
+      on_value:
+        - lambda: |-
+            if (id(submitting)) return;
+            id(mmwave_distance_min).publish_state(id(draft_min) >= 0 ? id(draft_min) : x);
+    max_range:
+      id: radar_max
+      internal: true
+      on_value:
+        - lambda: |-
+            if (id(submitting)) return;
+            id(mmwave_distance_max).publish_state(id(draft_max) >= 0 ? id(draft_max) : x);
+    trigger_range:
+      id: radar_trigger
+      internal: true
+      on_value:
+        - lambda: |-
+            if (id(submitting)) return;
+            id(mmwave_effective_trigger_distance).publish_state(x);
+            id(mmwave_trigger_distance).publish_state(id(draft_trigger) >= 0 ? id(draft_trigger) : x);
+    hold_sensitivity:
+      id: radar_hold
+      internal: true
+      on_value:
+        - lambda: |-
+            if (id(submitting)) return;
+            id(mmwave_sensitivity).publish_state(id(draft_hold) >= 0 ? id(draft_hold) : x);
+    trigger_sensitivity:
+      id: radar_sensitivity
+      internal: true
+      on_value:
+        - lambda: |-
+            if (id(submitting)) return;
+            id(mmwave_trigger_sensitivity).publish_state(id(draft_sensitivity) >= 0 ? id(draft_sensitivity) : x);
+    on_latency:
+      id: radar_on
+      internal: true
+      on_value:
+        - lambda: id(mmwave_on_latency).publish_state(x);
+    off_latency:
+      id: radar_off
+      internal: true
+      on_value:
+        # Keep legacy readings below the slider minimum until the user edits it.
+        - lambda: id(mmwave_off_latency).publish_state(x);
+
   - platform: template
     id: mmwave_distance_min
     name: mmWave Minimum Distance
@@ -515,12 +145,16 @@ number:
     entity_category: config
     min_value: 0.6
     max_value: 19.9
-    initial_value: 0.6
-    optimistic: true
     step: 0.1
-    restore_value: true
     unit_of_measurement: m
     mode: slider
+    lambda: return {};
+    update_interval: never
+    set_action:
+      - lambda: |-
+          id(draft_min) = x;
+          id(mmwave_distance_min).publish_state(x);
+
   - platform: template
     id: mmwave_distance_max
     name: mmWave Max Distance
@@ -528,53 +162,33 @@ number:
     entity_category: config
     min_value: 2.4
     max_value: 20
-    initial_value: 12
-    optimistic: true
     step: 0.1
-    restore_value: true
     unit_of_measurement: m
     mode: slider
-  - platform: template
-    name: mmWave Trigger Distance
-    icon: mdi:radar
-    id: mmwave_trigger_distance
-    entity_category: config
-    min_value: 2.4
-    max_value: 20
-    initial_value: 6
-    optimistic: false
-    step: 0.1
-    restore_value: true
-    unit_of_measurement: m
-    mode: slider
+    lambda: return {};
+    update_interval: never
     set_action:
-      - script.execute:
-          id: sen0609_apply_range
-          trigger_m: !lambda 'return x;'
-          apply_bounds: false
-
+      - lambda: |-
+          id(draft_max) = x;
+          id(mmwave_distance_max).publish_state(x);
 
   - platform: template
     name: mmWave off latency
     icon: mdi:clock-end
     entity_category: config
     id: mmwave_off_latency
-    min_value: 1
+    min_value: 10
     max_value: 600
-    initial_value: 15
-    optimistic: true
     step: 5
-    restore_value: true
     unit_of_measurement: seconds
     mode: slider
+    lambda: return {};
+    update_interval: never
     set_action:
-      - script.execute:
-          id: sen0609_send_config
-          cmd: !lambda 'return str_sprintf("setLatency %.2f %.2f", id(mmwave_on_latency).state, x);'
-          followup: ""
-          kind: "config"
-          required_mode: 0
-
+      - number.set:
+          id: radar_off
+          value: !lambda return x;
+      - script.execute: verify_settings
 
   - platform: template
     name: mmWave on latency
@@ -583,20 +197,45 @@ number:
     entity_category: config
     min_value: 0
     max_value: 2
-    initial_value: 0
-    optimistic: true
     step: 0.25
-    restore_value: true
     unit_of_measurement: seconds
     mode: slider
+    lambda: return {};
+    update_interval: never
     set_action:
-      - script.execute:
-          id: sen0609_send_config
-          cmd: !lambda 'return str_sprintf("setLatency %.2f %.2f", x, id(mmwave_off_latency).state);'
-          followup: ""
-          kind: "config"
-          required_mode: 0
+      - number.set:
+          id: radar_on
+          value: !lambda return x;
+      - script.execute: verify_settings
 
+  - platform: template
+    name: mmWave Trigger Distance
+    icon: mdi:radar
+    id: mmwave_trigger_distance
+    entity_category: config
+    min_value: 2.4
+    max_value: 20
+    step: 0.1
+    unit_of_measurement: m
+    mode: slider
+    lambda: return {};
+    update_interval: never
+    set_action:
+      - lambda: |-
+          // Lite applies a trigger immediately within the active bounds. If it
+          // needs a wider range, retain the request for Set Distance instead.
+          if (!id(radar_min).has_state() || !id(radar_max).has_state() ||
+              !(x >= id(radar_min).state && x <= id(radar_max).state)) {
+            id(draft_trigger) = x;
+            id(mmwave_trigger_distance).publish_state(x);
+            return;
+          }
+          id(draft_trigger) = -1;
+          id(mmwave_trigger_distance).publish_state(x);
+          id(submitting) = true;
+          id(radar_trigger).make_call().set_value(x).perform();
+          id(submitting) = false;
+          id(verify_settings).execute();
 
   - platform: template
     name: mmWave Sustain Sensitivity
@@ -605,10 +244,13 @@ number:
     entity_category: config
     min_value: 0
     max_value: 9
-    initial_value: 7
-    optimistic: true
     step: 1
-    restore_value: true
+    lambda: return {};
+    update_interval: never
+    set_action:
+      - lambda: |-
+          id(draft_hold) = x;
+          id(mmwave_sensitivity).publish_state(x);
 
   - platform: template
     name: mmWave Trigger Sensitivity
@@ -617,71 +259,68 @@ number:
     entity_category: config
     min_value: 0
     max_value: 9
-    initial_value: 5
-    optimistic: true
     step: 1
-    restore_value: true
-
-  # New: Threshold Factor for Distance/Speed Mode
-  - platform: template
-    name: "mmWave Threshold Factor"
-    id: mmwave_threshold_factor
-    entity_category: config
-    icon: mdi:tune-variant
-    disabled_by_default: true
-    min_value: 1
-    max_value: 20
-    initial_value: 5
-    optimistic: true
-    step: 1
-    restore_value: true
+    lambda: return {};
+    update_interval: never
     set_action:
-      - script.execute:
-          id: sen0609_send_config
-          cmd: !lambda 'return str_sprintf("setThrFactor %d", (int)x);'
-          followup: ""
-          kind: "config"
-          required_mode: 1
-
+      - lambda: |-
+          id(draft_sensitivity) = x;
+          id(mmwave_trigger_sensitivity).publish_state(x);
 
 button:
   - platform: template
-    name: "Set Distance"
+    name: Set Distance
     id: set_distance
     entity_category: config
     on_press:
-      - script.execute:
-          id: sen0609_apply_range
-          trigger_m: !lambda 'return id(mmwave_trigger_distance).state;'
-          apply_bounds: true
+      - lambda: |-
+          float a = id(mmwave_distance_min).state;
+          float b = id(mmwave_distance_max).state;
+          float requested = id(mmwave_trigger_distance).state;
+          if (!id(mmwave_distance_min).has_state() || !id(mmwave_distance_max).has_state() ||
+              !id(mmwave_trigger_distance).has_state() || !std::isfinite(a) || !std::isfinite(b) || !std::isfinite(requested)) {
+            ESP_LOGW("radar", "Waiting for distance settings");
+            return;
+          }
+          // Normalise in tenths of a metre. Preserve a legacy hardware
+          // minimum below the slider floor until that minimum is changed.
+          int floor = a == id(radar_min).state && a < 0.6f ? 3 : 6;
+          int high = std::clamp(int(lroundf(std::max(a, b) * 10)), 24, 200);
+          int low = std::clamp(int(lroundf(std::min(a, b) * 10)), floor, high - 1);
+          int target = std::clamp(int(lroundf(requested * 10)), std::max(24, low), high);
+          float trigger = target / 10.0f;
 
+          // Native validation checks each edit against the other two values.
+          // Widen the cached interval first, including for legacy trigger > max.
+          // All calls are synchronous, so only the final pair reaches UART.
+          using namespace dfrobot_sen0609;
+          id(submitting) = true;
+          id(radar).control_number(NUMBER_MAX_RANGE, 25.0f);
+          id(radar).control_number(NUMBER_MIN_RANGE, 0.6f);
+          id(radar).control_number(NUMBER_TRIGGER_RANGE, trigger);
+          id(radar).control_number(NUMBER_MIN_RANGE, low / 10.0f);
+          id(radar).control_number(NUMBER_MAX_RANGE, high / 10.0f);
+          id(submitting) = false;
+          id(draft_min) = id(draft_max) = -1;
+          id(draft_trigger) = fabsf(trigger - requested) > 0.05f ? requested : -1;
+          id(verify_settings).execute();
 
   - platform: template
-    name: "Set Sensitivity"
+    name: Set Sensitivity
     id: set_sensitivity
     entity_category: config
     on_press:
-      - script.execute:
-          id: sen0609_send_config
-          cmd: !lambda 'return str_sprintf("setSensitivity %.0f %.0f", id(mmwave_sensitivity).state, id(mmwave_trigger_sensitivity).state);'
-          followup: ""
-          kind: "config"
-          required_mode: 0
-
-
-  - platform: template
-    name: Restart mmWave Sensor
-    id: restart_mmwave
-    entity_category: config
-    internal: true
-    on_press:
-      - script.execute:
-          id: sen0609_send_config
-          cmd: "resetSystem"
-          followup: ""
-          kind: "restart"
-          required_mode: -1
-
+      - lambda: |-
+          const float hold = id(mmwave_sensitivity).state;
+          const float trigger = id(mmwave_trigger_sensitivity).state;
+          if (!id(mmwave_sensitivity).has_state() || !id(mmwave_trigger_sensitivity).has_state() ||
+              !std::isfinite(hold) || !std::isfinite(trigger)) return;
+          id(submitting) = true;
+          id(radar_hold).make_call().set_value(hold).perform();
+          id(radar_sensitivity).make_call().set_value(trigger).perform();
+          id(submitting) = false;
+          id(draft_hold) = id(draft_sensitivity) = -1;
+          id(verify_settings).execute();
 
   - platform: template
     name: Factory Reset mmWave
@@ -690,10 +329,9 @@ button:
     disabled_by_default: true
     entity_category: config
     on_press:
-      - script.execute:
-          id: sen0609_send_config
-          cmd: "resetCfg"
-          followup: ""
-          kind: "factory"
-          required_mode: -1
-
+      - script.stop: verify_settings
+      - lambda: |-
+          id(draft_min) = id(draft_max) = id(draft_trigger) = -1;
+          id(draft_hold) = id(draft_sensitivity) = -1;
+          id(radar).factory_reset();
+      - light.turn_on: mmwave_led

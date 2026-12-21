@@ -6,7 +6,7 @@ esphome:
   min_version: 2026.11.0
   project:
     name: EverythingSmartTechnology.Everything Presence Lite
-    version: "1.5.1"
+    version: "1.6.0"
   on_boot:
     priority: -100
     then:
