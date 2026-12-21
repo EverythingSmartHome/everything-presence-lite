@@ -47,6 +47,14 @@ for (const version of ['1.5.1', '1.6.0']) {
     assert.ok(fs.existsSync(path.join(__dirname, `../release-notes/${version}.md`)));
     if (version === '1.6.0') {
       assert.deepEqual(Object.keys(notes.sensors), ['sen0609']);
+      assert.match(notes.summary, /^Standard LD2450 users are unaffected: no settings or automation changes are required\./);
+      assert.match(notes.summary, /Breaking changes apply only to optional SEN0609 firmware/);
+      assert.match(notes.summary, /All other radar variants are unaffected apart from the shared version/);
+      assert.match(notes.sensors.sen0609, /SEN0609 now uses the native ESPHome driver in presence-only mode/);
+      const fullNotes = fs.readFileSync(path.join(__dirname, '../release-notes/1.6.0.md'), 'utf8');
+      assert.match(fullNotes, /^# Everything Presence Lite 1\.6\.0\n\n\*\*These changes apply only to optional SEN0609 firmware\. Standard LD2450 users are unaffected and do not need to change their settings or automations\.\*\*/);
+      assert.match(fullNotes, /All migration instructions and warnings below apply only to SEN0609 users/);
+      assert.match(fullNotes, /A Lite running optional SEN0609 firmware whose radar was previously switched off/);
       for (const summary of [notes.summary, notes.sensors.sen0609]) {
         assert.match(summary, /Breaking changes/);
         assert.match(summary, /previously disabled radar starts/);
