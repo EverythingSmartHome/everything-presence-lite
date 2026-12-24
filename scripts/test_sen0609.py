@@ -43,11 +43,16 @@ class NativeTests(unittest.TestCase):
         self.assertTrue(CONFIG['switch'][0]['run_led']['internal'])
 
     def test_uart_owner_and_wiring(self):
-        self.assertEqual(CONFIG['uart'], dict(id='uart_bus', tx_pin='GPIO18', rx_pin='GPIO17', baud_rate=9600))
+        defaults = yaml.safe_load((ROOT / 'common/pin-defaults.yaml').read_text(encoding='utf8'))['substitutions']
+        self.assertEqual(CONFIG['uart'], dict(id='uart_bus', tx_pin='${sen0609_uart_tx_pin}',
+                                             rx_pin='${sen0609_uart_rx_pin}', baud_rate=9600))
+        self.assertEqual(defaults['sen0609_uart_tx_pin'], 'GPIO18')
+        self.assertEqual(defaults['sen0609_uart_rx_pin'], 'GPIO17')
+        self.assertEqual(defaults['sen0609_occupancy_pin'], 'GPIO16')
         self.assertEqual(CONFIG['dfrobot_sen0609'], dict(id='radar', model='SEN0609', mode='presence', uart_id='uart_bus'))
         occupancy, = CONFIG['binary_sensor']
         self.assertEqual(occupancy['name'], 'Occupancy')
-        self.assertEqual(occupancy['pin'], dict(number='GPIO16', mode='INPUT_PULLDOWN'))
+        self.assertEqual(occupancy['pin'], dict(number='${sen0609_occupancy_pin}', mode='INPUT_PULLDOWN'))
         self.assertNotIn('uart.write', SOURCE)
         builds = list(ROOT.glob('everything-presence-lite-ha-sen0609*.yaml'))
         self.assertEqual(len(builds), 4)

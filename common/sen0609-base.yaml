@@ -1,8 +1,8 @@
 # Only the native SEN0609 component reads and writes this UART.
 uart:
   id: uart_bus
-  tx_pin: GPIO18
-  rx_pin: GPIO17
+  tx_pin: ${sen0609_uart_tx_pin}
+  rx_pin: ${sen0609_uart_rx_pin}
   baud_rate: 9600
 
 dfrobot_sen0609:
@@ -17,7 +17,7 @@ binary_sensor:
     id: mmwave
     device_class: occupancy
     pin:
-      number: GPIO16
+      number: ${sen0609_occupancy_pin}
       mode: INPUT_PULLDOWN
 
 sensor:
